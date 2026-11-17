@@ -58,4 +58,4 @@ The prototype is designed to operate within a dedicated test directory using har
 
 Course: CS508 – Minor Project  
 Department: Computer Science and Engineering  
-Institution: RGPV Bhopal
+Institution/College: RGPV Bhopal/Rjit BSF Tekkenpur
