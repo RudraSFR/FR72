@@ -1,0 +1,19 @@
+{
+    "project": "FR72 Anti-Ransomware",
+    "backup_time": "2026-11-12T01:18:04",
+    "source": "test_files",
+    "files": [
+        {
+            "file": "fr72_test.txt",
+            "sha256": "d9fa08f873bb00fff26bd5bf0edfeced1b86687662c972d7b6df3ec0bb6ccc9d"
+        },
+        {
+            "file": "normal_note.txt",
+            "sha256": "9927a373a050c89f088b916a31edaea3d2774cfb1bb85016cb1a1fa610f15742"
+        },
+        {
+            "file": "sample.txt",
+            "sha256": "879fca7e4c8888dc4a307c7047fdfcd2e2739a62027542668263e3ea2e59b9d9"
+        }
+    ]
+}

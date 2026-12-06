@@ -1,7 +1,5 @@
-.venv/
+﻿.venv/
 __pycache__/
-*.pyc
-.env
-instance/
-data/
-backups/
+*.py[cod]
+.pytest_cache/
+review_shivansh/

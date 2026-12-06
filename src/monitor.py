@@ -1,5 +1,4 @@
-
-from pathlib import Path
+﻿from pathlib import Path
 from datetime import datetime
 from collections import deque
 from threading import Lock
@@ -9,15 +8,31 @@ import time
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
+try:
+    from src.incident_response import get_incident_guidance
+except ImportError:
+    from incident_response import get_incident_guidance
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 TEST_DIR = PROJECT_DIR / "test_files"
 DB_PATH = PROJECT_DIR / "data" / "fr72.db"
 
-# Prototype threshold: a starting point to evaluate, not a
-# validated ransomware-detection threshold.
 WINDOW_SECONDS = 10
-EVENT_THRESHOLD = 8
-COUNTED_ACTIONS = {"MODIFIED", "RENAMED/MOVED", "DELETED"}
+MEDIUM_THRESHOLD = 4
+HIGH_THRESHOLD = 8
+MIN_FILES_FOR_BURST = 3
+
+COUNTED_ACTIONS = {"CREATED", "MODIFIED", "RENAMED/MOVED", "DELETED"}
+SUSPICIOUS_EXTENSIONS = {
+    ".locked",
+    ".enc",
+    ".encrypted",
+    ".crypt",
+    ".crypto",
+    ".ransom",
+    ".wnry",
+    ".locky",
+}
 
 recent_events = deque()
 event_lock = Lock()
@@ -49,52 +64,119 @@ def save_event(timestamp, action, file_path, risk_score, reason):
         )
 
 
-def assess_risk(action, timestamp_seconds):
+def clear_history():
+    with event_lock:
+        recent_events.clear()
+
+
+def is_suspicious_extension(file_path):
+    for ext in Path(file_path).suffixes:
+        if ext.lower() in SUSPICIOUS_EXTENSIONS:
+            return True
+    return False
+
+
+def assess_risk(action, file_path, timestamp_seconds, old_path=None):
     if action not in COUNTED_ACTIONS:
-        return 0, "Ordinary file event; no risk indicator triggered"
+        return 0, "Low risk: ordinary file event"
+
+    path_str = str(file_path)
 
     with event_lock:
-        recent_events.append(timestamp_seconds)
+        recent_events.append((timestamp_seconds, action, path_str))
 
         while (
             recent_events
-            and timestamp_seconds - recent_events[0] > WINDOW_SECONDS
+            and timestamp_seconds - recent_events[0][0] > WINDOW_SECONDS
         ):
             recent_events.popleft()
 
-        count = len(recent_events)
+        window = list(recent_events)
 
-    if count >= EVENT_THRESHOLD:
-        return (
-            70,
-            f"{count} modification/rename/deletion events "
-            f"within {WINDOW_SECONDS} seconds",
+    total_events = len(window)
+    unique_files = {item[2] for item in window}
+    file_count = len(unique_files)
+    change_count = sum(
+        1 for item in window
+        if item[1] in {"MODIFIED", "RENAMED/MOVED", "DELETED"}
+    )
+
+    score = 0
+    reasons = []
+
+    suspicious_ext = is_suspicious_extension(path_str)
+    renamed_to_suspicious = False
+
+    if action == "RENAMED/MOVED" and old_path:
+        old_ext = Path(old_path).suffix.lower()
+        new_ext = Path(path_str).suffix.lower()
+        if old_ext != new_ext and suspicious_ext:
+            renamed_to_suspicious = True
+
+    if renamed_to_suspicious:
+        score += 55
+        reasons.append(
+            f"file renamed to suspicious extension ({Path(old_path).suffix} -> {Path(path_str).suffix})"
         )
+    elif suspicious_ext:
+        score += 45
+        reasons.append(f"suspicious extension detected ({Path(path_str).suffix})")
 
-    if count >= 4:
-        return (
-            30,
-            f"{count} file-change events within {WINDOW_SECONDS} seconds; "
-            "monitor for unusual activity",
+    if total_events >= HIGH_THRESHOLD and file_count >= MIN_FILES_FOR_BURST:
+        score += 75
+        reasons.append(
+            f"{total_events} events across {file_count} files in {WINDOW_SECONDS}s"
         )
+    elif change_count >= MEDIUM_THRESHOLD and file_count >= 2:
+        score += 35
+        reasons.append(
+            f"{change_count} file changes across {file_count} files in {WINDOW_SECONDS}s"
+        )
+    elif total_events >= HIGH_THRESHOLD and file_count == 1:
+        score += 30
+        reasons.append(f"{total_events} repeated edits on a single file in {WINDOW_SECONDS}s")
 
-    return 0, "No high-frequency activity indicator triggered"
+    deleted_files = {item[2] for item in window if item[1] == "DELETED"}
+    if len(deleted_files) >= MIN_FILES_FOR_BURST:
+        score += 25
+        reasons.append(f"{len(deleted_files)} files deleted within {WINDOW_SECONDS}s")
+
+    if score > 100:
+        score = 100
+
+    if score >= 70:
+        level = "High risk"
+    elif score >= 30:
+        level = "Medium risk"
+    else:
+        level = "Low risk"
+        if not reasons:
+            reasons.append(f"{total_events} event(s) on {file_count} file(s) in {WINDOW_SECONDS}s")
+
+    return score, f"{level}: {', '.join(reasons)}"
 
 
 class FileActivityMonitor(FileSystemEventHandler):
-    def report(self, action, file_path):
+    def report(self, action, file_path, old_path=None):
         now = datetime.now()
         timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
-        score, reason = assess_risk(action, time.time())
+        score, reason = assess_risk(action, file_path, time.time(), old_path=old_path)
 
-        save_event(timestamp, action, file_path, score, reason)
+        save_event(timestamp, action, str(file_path), score, reason)
 
         print(f"[{timestamp}] {action}: {file_path}")
         print(f"  Risk score: {score}/100")
         print(f"  Reason: {reason}")
 
-        if score >= 70:
-            print("  ALERT: Unusual file activity detected.")
+        if score >= 30:
+            guidance = get_incident_guidance(
+                score, {"available": False, "verified": False}
+            )
+            if score >= 70:
+                print("  ALERT: Unusual file activity detected.")
+            print(f"  Guidance ({guidance['status']}):")
+            for step in guidance["actions"]:
+                print(f"    - {step}")
 
     def on_created(self, event):
         if not event.is_directory:
@@ -110,7 +192,7 @@ class FileActivityMonitor(FileSystemEventHandler):
 
     def on_moved(self, event):
         if not event.is_directory:
-            self.report("RENAMED/MOVED", event.dest_path)
+            self.report("RENAMED/MOVED", event.dest_path, old_path=event.src_path)
 
 
 def main():
@@ -139,4 +221,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
