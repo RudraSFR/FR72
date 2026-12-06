@@ -39,3 +39,11 @@ Automated unit and integration tests in `tests/` verify:
 ## 6. Limitations & Future Scope
 - **Limitations:** Heuristic thresholds (`WINDOW_SECONDS = 10`, `MEDIUM_THRESHOLD = 4`, `HIGH_THRESHOLD = 8`) are tuned for controlled test scenarios and can produce false positives/negatives under unusual workloads; scoped to `test_files/`.
 - **Future Scope:** Add configurable policy profiles, process-level context correlation (where permitted), richer exportable incident reports, and broader test suites.
+
+## 7. Actual Results and Conclusion
+
+The project was verified through automated tests, syntax validation, dashboard execution, controlled file-activity demonstrations, and backup-recovery checks. All 10 automated unit and integration tests passed. The Python compile check completed successfully, and the Flask dashboard returned HTTP 200 OK.
+
+During the controlled demonstration, FR72 registered a medium-risk activity score of 35/100. The backup module successfully created a snapshot containing nine files, and all nine files passed SHA-256 integrity verification. Restore functionality was separately verified in an isolated temporary directory, where all nine files were restored successfully.
+
+FR72 demonstrates how behaviour-based monitoring, risk scoring, incident-response guidance, dashboard visibility, and integrity-checked backups can work together in a small defensive prototype. It is an educational project and is not intended to replace professional endpoint security products.
