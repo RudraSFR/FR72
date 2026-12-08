@@ -11,9 +11,11 @@ from watchdog.events import FileSystemEventHandler
 try:
     from src.incident_response import get_incident_guidance
     from src.backup import get_backup_status
+    from src.desktop_alert import notify_high_risk_alert
 except ImportError:
     from incident_response import get_incident_guidance
     from backup import get_backup_status
+    from desktop_alert import notify_high_risk_alert
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 TEST_DIR = PROJECT_DIR / "test_files"
@@ -180,6 +182,7 @@ class FileActivityMonitor(FileSystemEventHandler):
             )
             if score >= 70:
                 print("  ALERT: Unusual file activity detected.")
+                notify_high_risk_alert(score, reason, backup_status)
             print(f"  Guidance ({guidance['status']}):")
             for step in guidance["actions"]:
                 print(f"    - {step}")
