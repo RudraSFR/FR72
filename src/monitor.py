@@ -10,8 +10,10 @@ from watchdog.events import FileSystemEventHandler
 
 try:
     from src.incident_response import get_incident_guidance
+    from src.backup import get_backup_status
 except ImportError:
     from incident_response import get_incident_guidance
+    from backup import get_backup_status
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 TEST_DIR = PROJECT_DIR / "test_files"
@@ -169,8 +171,12 @@ class FileActivityMonitor(FileSystemEventHandler):
         print(f"  Reason: {reason}")
 
         if score >= 30:
-            guidance = get_incident_guidance(
-                score, {"available": False, "verified": False}
+            backup_status = get_backup_status()
+            guidance = get_incident_guidance(score, backup_status)
+            print(
+                "  Backup status: "
+                f"{'VERIFIED' if backup_status['verified'] else 'NOT VERIFIED'} "
+                f"({backup_status['reason']})"
             )
             if score >= 70:
                 print("  ALERT: Unusual file activity detected.")
@@ -221,3 +227,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

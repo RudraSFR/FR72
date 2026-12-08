@@ -103,3 +103,97 @@ if __name__ == "__main__":
         restore_latest_backup()
     else:
         create_backup()
+
+def get_backup_status():
+    """
+    Inspect the latest backup snapshot and verify its files
+    against the SHA-256 hashes stored in manifest.json.
+    This function does not modify or restore any files.
+    """
+    if not BACKUP_DIR.exists():
+        return {
+            "available": False,
+            "verified": False,
+            "backup_name": None,
+            "file_count": 0,
+            "reason": "Backup directory does not exist.",
+        }
+
+    backups = [
+        d for d in BACKUP_DIR.iterdir()
+        if d.is_dir() and d.name.startswith("backup_")
+    ]
+    backups.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+
+    if not backups:
+        return {
+            "available": False,
+            "verified": False,
+            "backup_name": None,
+            "file_count": 0,
+            "reason": "No backup snapshot is available.",
+        }
+
+    latest = backups[0]
+    manifest_path = latest / "manifest.json"
+
+    if not manifest_path.is_file():
+        return {
+            "available": True,
+            "verified": False,
+            "backup_name": latest.name,
+            "file_count": 0,
+            "reason": "Backup manifest is missing.",
+        }
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files_data = manifest.get("files", {})
+
+        if not isinstance(files_data, dict) or not files_data:
+            raise ValueError("Manifest contains no valid file records.")
+
+        for rel_str, expected_hash in files_data.items():
+            backup_file = latest / Path(rel_str)
+
+            # Prevent paths in a manifest from escaping the backup folder.
+            resolved_file = backup_file.resolve()
+            resolved_root = latest.resolve()
+
+            if resolved_root not in resolved_file.parents:
+                raise ValueError(f"Invalid manifest path: {rel_str}")
+
+            if not backup_file.is_file():
+                return {
+                    "available": True,
+                    "verified": False,
+                    "backup_name": latest.name,
+                    "file_count": len(files_data),
+                    "reason": f"Backup file is missing: {rel_str}",
+                }
+
+            if calculate_hash(backup_file) != expected_hash:
+                return {
+                    "available": True,
+                    "verified": False,
+                    "backup_name": latest.name,
+                    "file_count": len(files_data),
+                    "reason": f"SHA-256 mismatch: {rel_str}",
+                }
+
+        return {
+            "available": True,
+            "verified": True,
+            "backup_name": latest.name,
+            "file_count": len(files_data),
+            "reason": "All backup files passed SHA-256 verification.",
+        }
+
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {
+            "available": True,
+            "verified": False,
+            "backup_name": latest.name,
+            "file_count": 0,
+            "reason": f"Backup verification error: {exc}",
+        }

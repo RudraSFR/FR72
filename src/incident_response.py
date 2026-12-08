@@ -1,4 +1,4 @@
-
+﻿
 def get_incident_guidance(latest_score, backup):
     """
     Generate defensive incident-response guidance
@@ -60,3 +60,4 @@ def get_incident_guidance(latest_score, backup):
         "actions": actions,
         "score": latest_score,
     }
+
