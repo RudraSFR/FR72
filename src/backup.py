@@ -45,9 +45,11 @@ def create_backup():
         "file_count": len(manifest_files),
         "files": manifest_files,
     }
+
     (target_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
+
     print(f"Backup created: {target_dir.name} ({len(manifest_files)} file(s))")
     return target_dir
 
@@ -62,40 +64,80 @@ def restore_latest_backup():
         if d.is_dir() and d.name.startswith("backup_")
     ]
     backups.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+
     if not backups:
         print("No backup snapshot available to restore.")
         return False
 
     latest = backups[0]
     manifest_path = latest / "manifest.json"
-    if not manifest_path.exists():
+
+    if not manifest_path.is_file():
         print("Manifest missing in latest backup.")
         return False
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    files_data = manifest.get("files", {})
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files_data = manifest.get("files", {})
 
-    for rel_str, expected_hash in files_data.items():
-        backup_file = latest / Path(rel_str)
-        if not backup_file.is_file() or calculate_hash(backup_file) != expected_hash:
-            print(f"Integrity check failed for {rel_str}. Restore aborted.")
+        if not isinstance(files_data, dict) or not files_data:
+            print("Invalid or empty backup manifest.")
             return False
 
-    TEST_DIR.mkdir(parents=True, exist_ok=True)
-    for item in TEST_DIR.iterdir():
-        if item.is_file():
-            item.unlink()
-        elif item.is_dir():
-            shutil.rmtree(item)
+        validated_files = []
+        backup_root = latest.resolve()
+        test_root = TEST_DIR.resolve()
 
-    for rel_str in files_data:
-        src_file = latest / Path(rel_str)
-        dest_file = TEST_DIR / Path(rel_str)
-        dest_file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_file, dest_file)
+        # Validate every backup entry before restoring anything.
+        for rel_str, expected_hash in files_data.items():
+            if not isinstance(rel_str, str) or not isinstance(expected_hash, str):
+                print("Invalid manifest entry. Restore aborted.")
+                return False
 
-    print(f"Restore complete from {latest.name} ({len(files_data)} file(s) restored).")
-    return True
+            relative_path = Path(rel_str)
+
+            if relative_path.is_absolute() or ".." in relative_path.parts:
+                print(f"Unsafe path in manifest: {rel_str}")
+                return False
+
+            source = (latest / relative_path).resolve()
+            destination = (TEST_DIR / relative_path).resolve()
+
+            try:
+                source.relative_to(backup_root)
+                destination.relative_to(test_root)
+            except ValueError:
+                print(f"Path outside permitted directory: {rel_str}")
+                return False
+
+            if not source.is_file():
+                print(f"Backup file missing: {rel_str}")
+                return False
+
+            if calculate_hash(source) != expected_hash:
+                print(f"Integrity check failed for {rel_str}. Restore aborted.")
+                return False
+
+            validated_files.append((source, destination))
+
+        # Restore only files listed in the verified manifest.
+        # Unrelated files are never deleted.
+        TEST_DIR.mkdir(parents=True, exist_ok=True)
+
+        for source, destination in validated_files:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+
+        print(
+            f"Restore complete from {latest.name} "
+            f"({len(validated_files)} file(s) restored)."
+        )
+        print("Unrelated files were preserved.")
+        return True
+
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+        print(f"Restore failed safely: {error}")
+        return False
 
 
 if __name__ == "__main__":
@@ -154,13 +196,19 @@ def get_backup_status():
             raise ValueError("Manifest contains no valid file records.")
 
         for rel_str, expected_hash in files_data.items():
-            backup_file = latest / Path(rel_str)
+            if not isinstance(rel_str, str) or not isinstance(expected_hash, str):
+                raise ValueError("Invalid manifest entry.")
 
-            # Prevent paths in a manifest from escaping the backup folder.
-            resolved_file = backup_file.resolve()
+            relative_path = Path(rel_str)
+            if relative_path.is_absolute() or ".." in relative_path.parts:
+                raise ValueError(f"Invalid manifest path: {rel_str}")
+
+            backup_file = (latest / relative_path).resolve()
             resolved_root = latest.resolve()
 
-            if resolved_root not in resolved_file.parents:
+            try:
+                backup_file.relative_to(resolved_root)
+            except ValueError:
                 raise ValueError(f"Invalid manifest path: {rel_str}")
 
             if not backup_file.is_file():

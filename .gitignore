@@ -6,3 +6,5 @@ review_shivansh/
 
 # Runtime backup snapshots
 backups/
+
+data/*.db

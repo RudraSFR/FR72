@@ -1,8 +1,8 @@
-# FR72 Anti-Ransomware – Test Plan
+﻿# FR72 Anti-Ransomware — Test Plan
 
 ## 1. Purpose
 
-This document defines the testing activities planned for the FR72 Anti-Ransomware prototype. Testing focuses on behaviour-based file activity monitoring, incident logging, backup verification, recovery and dashboard integration.
+This document defines the testing approach for the FR72 Anti-Ransomware prototype. Testing focuses on behaviour-based file monitoring, risk scoring, event logging, incident-response guidance, backup integrity, recovery and dashboard integration.
 
 ## 2. Testing Environment
 
@@ -11,48 +11,57 @@ This document defines the testing activities planned for the FR72 Anti-Ransomwar
 - Framework: Flask
 - Database: SQLite
 - Monitoring Library: Watchdog
-- Testing Directory: test_files/
+- Testing Framework: Python unittest
+- Monitoring Directory: `test_files/`
 
-## 3. Test Cases
+## 3. Functional Test Cases
 
 | Test ID | Test Description | Expected Result |
 |---|---|---|
-| TC01 | Create a harmless test file | File creation event is recorded |
+| TC01 | Create a harmless test file | Creation event is recorded |
 | TC02 | Modify a test file | Modification event is recorded |
 | TC03 | Rename a test file | Rename activity is recorded |
 | TC04 | Delete a test file | Deletion event is recorded |
-| TC05 | Create a backup | Backup is created successfully |
+| TC05 | Create a backup | Timestamped backup is created |
 | TC06 | Verify backup integrity | SHA-256 verification succeeds for unchanged files |
-| TC07 | Restore a backup | Selected files are restored successfully |
+| TC07 | Restore a backup | Verified manifest-listed files are restored |
 | TC08 | Open the Flask dashboard | Dashboard displays available event data |
-| TC09 | Generate normal file activity | Event appears in the monitoring system and dashboard |
+| TC09 | Generate normal file activity | Activity is evaluated and logged |
+| TC10 | Generate controlled suspicious activity | Risk score and guidance are generated |
+| TC11 | Generate high-risk activity | Desktop alert handling is tested |
+| TC12 | Modify a backup file | Backup verification reports an integrity mismatch |
 
 ## 4. Testing Status
 
-The backup creation, verification and recovery workflow has been tested successfully.
+Automated unit and integration tests cover detection, incident response, backup creation and recovery, backup verification, dashboard rendering and desktop alerts.
 
-The local dashboard and monitoring integration have also been tested.
+Controlled detection and false-positive evaluation have been completed for the scenarios documented in `FALSE_POSITIVE_EVALUATION.md`.
 
-Additional detection testing and false-positive evaluation remain part of the ongoing work.
+The updated backup restoration test also checks that unrelated files are preserved.
 
 ## 5. Evaluation Parameters
 
-- Detection of relevant file activities.
-- Correctness of event logging.
+- Correct recording of monitored file-system events.
+- Behaviour-based risk scoring.
 - Explainability of risk alerts.
-- False-positive observations during normal activity.
-- Backup integrity verification.
-- Successful recovery of backed-up files.
-- Dashboard data presentation.
+- Normal-activity false-positive observations.
+- Detection of selected suspicious activity patterns.
+- Backup availability and SHA-256 integrity.
+- Successful restoration of manifest-listed files.
+- Preservation of unrelated files during restoration.
+- Dashboard and desktop alert functionality.
 
-## 6. Limitations
+## 6. Known Limitations
 
-The prototype operates within a dedicated test directory. Its results are based on controlled academic testing and do not establish protection against every ransomware variant.
+The prototype monitors only a dedicated test directory. File-reading operations are not currently monitored. Detection relies on heuristic rules and does not guarantee protection against every ransomware variant.
+
+All testing is performed using harmless files and controlled activity.
 
 ## 7. Future Work
 
-- Improve behaviour-based detection.
-- Reduce false-positive alerts.
-- Expand testing coverage.
-- Improve dashboard presentation.
-- Complete documentation and final evaluation.
+- Expand controlled test scenarios.
+- Improve detection rules and configurable thresholds.
+- Add process-level context where permitted.
+- Improve incident report export.
+- Improve the dashboard and desktop application interface.
+- Evaluate optional AI-assisted incident explanation and response recommendations.

@@ -3,9 +3,10 @@
 **Course:** CS508 — Minor Project (5th Semester, B.Tech CSE)  
 **Institution:** RGPV Bhopal / Rustamji Institute of Technology (RJIT)  
 **Mentor:** Dr. Jagdish Makhijani  
-**Submission Target:** December 20, 2026 (Working Cutoff: December 15, 2026)
+**Submission Date:** December 20, 2026
 
 ## Team Members
+
 - **Rudra Pratap Tiwari** — Team Leader, Research & Analysis, Integration & Coordination
 - **Shivansh Mishra** — Developer, Behaviour-Based Detection Module
 - **Rishu Sharma** — Testing & Documentation
@@ -13,37 +14,134 @@
 ---
 
 ## 1. Abstract
-Ransomware attacks rapidly alter, rename, or encrypt user files and demand payment for recovery. Because signature-only detection often misses new or modified variants, behavioural monitoring combined with verified backups provides a practical defensive baseline. This project presents **FR72 Anti-Ransomware**, an educational defensive prototype developed in Python for controlled testing on a designated `test_files/` directory. The system monitors file-system events in real time, computes a sliding-window behaviour risk score (`0–100`), logs events to SQLite, generates defensive incident-response guidance, provides SHA-256 backup creation and restore support, and displays status on a local Flask web dashboard.
+
+FR72 Anti-Ransomware is an educational defensive cybersecurity prototype developed using Python. It demonstrates how suspicious file-system activity can be identified through behaviour-based monitoring and how backup integrity can support recovery.
+
+The system monitors a designated test directory, evaluates file activity within a 10-second sliding window, calculates a risk score from 0 to 100, and records events in an SQLite database. It provides incident-response guidance, SHA-256 backup verification, controlled file restoration, Windows desktop alerts, and a local Flask dashboard.
+
+The prototype is designed for controlled academic evaluation using harmless test files. It does not execute real ransomware or claim to replace commercial endpoint security products.
 
 ## 2. Problem Statement
-Students and small environments often lack visibility into sudden burst file modifications, suspicious file extensions, and clean recovery readiness after simulated or suspicious file changes. A lightweight, transparent, and testable local prototype is needed to demonstrate how behavioural heuristics, incident response steps, and integrity-checked backups work together.
 
-## 3. Scope & Ethical Boundaries
-- Operates strictly as an educational defensive prototype inside a controlled `test_files/` workspace.
-- Does **not** include live ransomware payloads, exploit code, or system-wide kernel hooks.
-- Does **not** claim to replace commercial Endpoint Detection and Response (EDR) or enterprise backup suites.
+Rapid and unusual file modifications, suspicious file extensions, and unreliable backups can make it difficult to identify and recover from ransomware-like activity.
 
-## 4. System Architecture & Modules
-- **`src/monitor.py` (Behaviour-Based Detection & Logging):** Watches `test_files/` using `watchdog`, evaluates activity within a 10-second sliding window (burst events, repeated edits, deletions, and suspicious extensions such as `.locked`, `.enc`, `.encrypted`, `.crypt`, `.crypto`, `.ransom`, `.wnry`, `.locky`), calculates a `0–100` risk score, logs records to SQLite (`data/fr72.db`), and prints guidance on medium/high risk.
-- **`src/incident_response.py` (Incident Response Guidance):** Maps risk scores (`high >= 70`, `medium >= 30`, `low < 30`) and backup verification state to clear defensive response actions.
-- **`src/backup.py` (SHA-256 Backup & Restore):** Creates timestamped snapshots in `backups/`, records SHA-256 hashes in `manifest.json`, verifies file integrity, and restores clean files on `--restore`.
-- **`src/app.py` (Local Flask Dashboard):** Serves a local web interface (`http://127.0.0.1:5000`) showing total events, high/medium risk counts, latest risk score, incident guidance, recent SQLite activity, and backup SHA-256 status.
+The project demonstrates a lightweight and explainable approach to monitoring selected file-system events, presenting risk information, and verifying backup integrity before recovery.
 
-## 5. Testing & Verification
-Automated unit and integration tests in `tests/` verify:
-1. **Detection (`tests/test_detection.py`):** Low-risk single edits, medium-risk multi-file changes, high-risk burst activity, high-risk suspicious extension renames, and sliding-window expiration.
-2. **Incident Response (`tests/test_incident_response.py`):** Guidance levels and backup verification messaging across high, medium, and low risk scores.
-3. **Dashboard (`tests/test_dashboard.py`):** HTTP `200` rendering of Incident Response Guidance and Backup and Recovery Status sections.
-4. **Backup & Restore (`tests/test_backup.py`):** Snapshot creation, simulated file loss/lock rename, and clean restoration.
+## 3. Objectives
 
-## 6. Limitations & Future Scope
-- **Limitations:** Heuristic thresholds (`WINDOW_SECONDS = 10`, `MEDIUM_THRESHOLD = 4`, `HIGH_THRESHOLD = 8`) are tuned for controlled test scenarios and can produce false positives/negatives under unusual workloads; scoped to `test_files/`.
-- **Future Scope:** Add configurable policy profiles, process-level context correlation (where permitted), richer exportable incident reports, and broader test suites.
+- Monitor selected file-system activities in a controlled directory.
+- Identify suspicious patterns using behaviour-based rules.
+- Calculate and display explainable risk scores.
+- Store event records in SQLite.
+- Provide incident-response guidance based on risk and backup status.
+- Create timestamped backups and verify their integrity using SHA-256.
+- Restore verified backup files without deleting unrelated files.
+- Display monitoring and recovery information through a local dashboard.
 
-## 7. Actual Results and Conclusion
+## 4. Scope and Ethical Boundaries
 
-The project was verified through automated tests, syntax validation, dashboard execution, controlled file-activity demonstrations, and backup-recovery checks. All 10 automated unit and integration tests passed. The Python compile check completed successfully, and the Flask dashboard returned HTTP 200 OK.
+- Monitoring is restricted to the project's designated `test_files/` directory.
+- Testing uses harmless files and controlled file operations.
+- No real ransomware payload, exploit code, or destructive attack simulation is included.
+- The prototype does not provide system-wide kernel monitoring or enterprise EDR functionality.
+- Results apply only to the documented academic test scenarios.
 
-During the controlled demonstration, FR72 registered a medium-risk activity score of 35/100. The backup module successfully created a snapshot containing nine files, and all nine files passed SHA-256 integrity verification. Restore functionality was separately verified in an isolated temporary directory, where all nine files were restored successfully.
+## 5. Technology Stack
 
-FR72 demonstrates how behaviour-based monitoring, risk scoring, incident-response guidance, dashboard visibility, and integrity-checked backups can work together in a small defensive prototype. It is an educational project and is not intended to replace professional endpoint security products.
+- **Language:** Python 3.13
+- **Monitoring:** Watchdog
+- **Web Framework:** Flask
+- **Database:** SQLite
+- **Integrity Verification:** SHA-256
+- **Interface:** HTML, CSS and JavaScript
+- **Testing:** Python unittest
+- **Development Environment:** Windows 11 and Visual Studio Code
+
+## 6. System Architecture and Modules
+
+### 6.1 Behaviour-Based Monitoring — `src/monitor.py`
+
+Monitors file creation, modification, rename/move and deletion events inside `test_files/`.
+
+The detection logic uses a 10-second sliding window and configurable risk thresholds. Suspicious extensions include `.locked`, `.enc`, `.encrypted`, `.crypt`, `.crypto`, `.ransom`, `.wnry` and `.locky`.
+
+The system calculates a risk score and records relevant events in `data/fr72.db`.
+
+### 6.2 Incident Response — `src/incident_response.py`
+
+Provides guidance according to risk level and backup verification status.
+
+- High risk: score of 70 or above.
+- Medium risk: score of 30 to 69.
+- Low risk: score below 30.
+
+### 6.3 Backup and Recovery — `src/backup.py`
+
+Creates timestamped backup snapshots and stores SHA-256 hashes in a manifest.
+
+The backup verification function checks the latest snapshot against its manifest. The restore process validates the manifest entries and file hashes before restoring listed files. Unrelated files are preserved rather than automatically deleted.
+
+### 6.4 Desktop Alerts
+
+The desktop alert module provides Windows notifications for relevant high-risk activity and includes cooldown handling to reduce repeated notifications.
+
+### 6.5 Web Dashboard — `src/app.py`
+
+The local Flask dashboard is available at:
+
+`http://127.0.0.1:5000`
+
+It displays event statistics, recent activity, risk information, incident-response guidance and backup verification status.
+
+## 7. Testing and Evaluation
+
+Automated tests use Python's built-in `unittest` framework.
+
+The test suite covers:
+
+1. Behaviour-based detection and sliding-window evaluation.
+2. Incident-response guidance for different risk levels.
+3. Backup creation, restoration and unrelated-file preservation.
+4. Backup integrity verification, including modified and unavailable backups.
+5. Dashboard availability and content rendering.
+6. Desktop alert messages, cooldown and platform handling.
+
+Controlled evaluation results are documented in `FALSE_POSITIVE_EVALUATION.md`.
+
+### Key Controlled Evaluation Results
+
+- Single normal file creation: 0/100 — Low.
+- Single normal file modification: 0/100 — Low.
+- Slow creation of three normal files: 0/100 — Low.
+- Rapid multi-file modifications: 75/100 — High.
+- Single suspicious-extension rename: 55/100 — Medium.
+- Three modifications followed by suspicious rename: 90/100 — High.
+
+No real ransomware or destructive payload was used.
+
+## 8. Limitations
+
+- Monitoring is limited to the designated test directory.
+- File-reading operations are not currently monitored.
+- Detection relies on heuristic rules and thresholds; false positives and false negatives are possible.
+- A single suspicious-extension rename may produce a medium-risk score rather than a high-risk alert.
+- The prototype does not identify every ransomware family or guarantee detection of all attacks.
+- The dashboard is a local prototype and is not designed as a production multi-user service.
+- The system is not a replacement for professional endpoint protection or a dedicated backup solution.
+
+## 9. Future Enhancements
+
+- Configurable monitoring policies and thresholds.
+- Additional controlled detection scenarios.
+- Process-level context correlation where permitted.
+- Exportable incident reports.
+- Improved desktop application interface and Windows packaging.
+- Optional AI-assisted explanation of verified alerts and context-aware response recommendations, subject to further development and evaluation.
+
+## 10. Conclusion
+
+FR72 Anti-Ransomware demonstrates the integration of behaviour-based file monitoring, risk scoring, incident-response guidance, desktop notifications, dashboard visibility and SHA-256-verified backup recovery.
+
+The controlled evaluation showed low-risk results for the tested normal file activities and higher risk scores for selected suspicious activity patterns. Automated tests cover the principal modules, while the recovery test verifies that manifest-listed files can be restored without deleting unrelated files.
+
+The project provides an educational demonstration of defensive cybersecurity concepts. Its results are limited to the documented test environment and do not establish production-level ransomware protection.
