@@ -1,233 +1,264 @@
-﻿from pathlib import Path
-from datetime import datetime
-from collections import deque
-from threading import Lock
-import sqlite3
+﻿import hashlib
+import os
+import threading
 import time
+from collections import deque
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 
-try:
-    from src.incident_response import get_incident_guidance
-    from src.backup import get_backup_status
-    from src.desktop_alert import notify_high_risk_alert
-except ImportError:
-    from incident_response import get_incident_guidance
-    from backup import get_backup_status
-    from desktop_alert import notify_high_risk_alert
+from src.database import (
+    DEFAULT_WATCH_DIR,
+    get_all_settings,
+    get_setting,
+    log_event,
+)
+from src.notifier import send_notification
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-TEST_DIR = PROJECT_DIR / "test_files"
-DB_PATH = PROJECT_DIR / "data" / "fr72.db"
-
+TEST_DIR = Path(DEFAULT_WATCH_DIR)
 WINDOW_SECONDS = 10
-MEDIUM_THRESHOLD = 4
-HIGH_THRESHOLD = 8
-MIN_FILES_FOR_BURST = 3
-
-COUNTED_ACTIONS = {"CREATED", "MODIFIED", "RENAMED/MOVED", "DELETED"}
-SUSPICIOUS_EXTENSIONS = {
-    ".locked",
-    ".enc",
-    ".encrypted",
-    ".crypt",
-    ".crypto",
-    ".ransom",
-    ".wnry",
-    ".locky",
-}
-
-recent_events = deque()
-event_lock = Lock()
+EVENT_THRESHOLD = 5
+SUSPICIOUS_EXTENSIONS = {".locked", ".enc", ".encrypted", ".crypt", ".crypto", ".ransom", ".wnry"}
 
 
-def initialize_database():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    with sqlite3.connect(DB_PATH) as connection:
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL,
-                action TEXT NOT NULL,
-                file_path TEXT NOT NULL,
-                risk_score INTEGER NOT NULL,
-                reason TEXT NOT NULL
-            )
-        """)
-
-
-def save_event(timestamp, action, file_path, risk_score, reason):
-    with sqlite3.connect(DB_PATH) as connection:
-        connection.execute(
-            """INSERT INTO events
-               (timestamp, action, file_path, risk_score, reason)
-               VALUES (?, ?, ?, ?, ?)""",
-            (timestamp, action, file_path, risk_score, reason),
-        )
-
-
-def clear_history():
-    with event_lock:
-        recent_events.clear()
-
-
-def is_suspicious_extension(file_path):
-    for ext in Path(file_path).suffixes:
-        if ext.lower() in SUSPICIOUS_EXTENSIONS:
-            return True
-    return False
-
-
-def assess_risk(action, file_path, timestamp_seconds, old_path=None):
-    if action not in COUNTED_ACTIONS:
-        return 0, "Low risk: ordinary file event"
-
-    path_str = str(file_path)
-
-    with event_lock:
-        recent_events.append((timestamp_seconds, action, path_str))
-
-        while (
-            recent_events
-            and timestamp_seconds - recent_events[0][0] > WINDOW_SECONDS
-        ):
-            recent_events.popleft()
-
-        window = list(recent_events)
-
-    total_events = len(window)
-    unique_files = {item[2] for item in window}
-    file_count = len(unique_files)
-    change_count = sum(
-        1 for item in window
-        if item[1] in {"MODIFIED", "RENAMED/MOVED", "DELETED"}
-    )
-
-    score = 0
-    reasons = []
-
-    suspicious_ext = is_suspicious_extension(path_str)
-    renamed_to_suspicious = False
-
-    if action == "RENAMED/MOVED" and old_path:
-        old_ext = Path(old_path).suffix.lower()
-        new_ext = Path(path_str).suffix.lower()
-        if old_ext != new_ext and suspicious_ext:
-            renamed_to_suspicious = True
-
-    if renamed_to_suspicious:
-        score += 55
-        reasons.append(
-            f"file renamed to suspicious extension ({Path(old_path).suffix} -> {Path(path_str).suffix})"
-        )
-    elif suspicious_ext:
-        score += 45
-        reasons.append(f"suspicious extension detected ({Path(path_str).suffix})")
-
-    if total_events >= HIGH_THRESHOLD and file_count >= MIN_FILES_FOR_BURST:
-        score += 75
-        reasons.append(
-            f"{total_events} events across {file_count} files in {WINDOW_SECONDS}s"
-        )
-    elif change_count >= MEDIUM_THRESHOLD and file_count >= 2:
-        score += 35
-        reasons.append(
-            f"{change_count} file changes across {file_count} files in {WINDOW_SECONDS}s"
-        )
-    elif total_events >= HIGH_THRESHOLD and file_count == 1:
-        score += 30
-        reasons.append(f"{total_events} repeated edits on a single file in {WINDOW_SECONDS}s")
-
-    deleted_files = {item[2] for item in window if item[1] == "DELETED"}
-    if len(deleted_files) >= MIN_FILES_FOR_BURST:
-        score += 25
-        reasons.append(f"{len(deleted_files)} files deleted within {WINDOW_SECONDS}s")
-
-    if score > 100:
-        score = 100
-
-    if score >= 70:
-        level = "High risk"
-    elif score >= 30:
-        level = "Medium risk"
-    else:
-        level = "Low risk"
-        if not reasons:
-            reasons.append(f"{total_events} event(s) on {file_count} file(s) in {WINDOW_SECONDS}s")
-
-    return score, f"{level}: {', '.join(reasons)}"
-
-
-class FileActivityMonitor(FileSystemEventHandler):
-    def report(self, action, file_path, old_path=None):
-        now = datetime.now()
-        timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
-        score, reason = assess_risk(action, file_path, time.time(), old_path=old_path)
-
-        save_event(timestamp, action, str(file_path), score, reason)
-
-        print(f"[{timestamp}] {action}: {file_path}")
-        print(f"  Risk score: {score}/100")
-        print(f"  Reason: {reason}")
-
-        if score >= 30:
-            backup_status = get_backup_status()
-            guidance = get_incident_guidance(score, backup_status)
-            print(
-                "  Backup status: "
-                f"{'VERIFIED' if backup_status['verified'] else 'NOT VERIFIED'} "
-                f"({backup_status['reason']})"
-            )
-            if score >= 70:
-                print("  ALERT: Unusual file activity detected.")
-                notify_high_risk_alert(score, reason, backup_status)
-            print(f"  Guidance ({guidance['status']}):")
-            for step in guidance["actions"]:
-                print(f"    - {step}")
-
-    def on_created(self, event):
-        if not event.is_directory:
-            self.report("CREATED", event.src_path)
-
-    def on_modified(self, event):
-        if not event.is_directory:
-            self.report("MODIFIED", event.src_path)
-
-    def on_deleted(self, event):
-        if not event.is_directory:
-            self.report("DELETED", event.src_path)
-
-    def on_moved(self, event):
-        if not event.is_directory:
-            self.report("RENAMED/MOVED", event.dest_path, old_path=event.src_path)
-
-
-def main():
-    TEST_DIR.mkdir(parents=True, exist_ok=True)
-    initialize_database()
-
-    observer = Observer()
-    observer.schedule(FileActivityMonitor(), str(TEST_DIR), recursive=True)
-    observer.start()
-
-    print(f"FR72 monitoring started: {TEST_DIR}")
-    print(f"Event database: {DB_PATH}")
-    print("Educational prototype; only the test_files folder is monitored.")
-    print("Press Ctrl+C to stop.")
-
-    try:
+def compute_sha256(file_path: str) -> str:
+    h = hashlib.sha256()
+    with open(file_path, "rb") as f:
         while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        print("\nStopping monitor...")
-        observer.stop()
-    finally:
-        observer.join()
-        print("Monitor stopped.")
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
 
 
-if __name__ == "__main__":
-    main()
+calculate_hash = compute_sha256
 
+
+class RansomwareBehaviorHandler(FileSystemEventHandler):
+    def __init__(
+        self,
+        monitor: "RansomwareMonitor",
+        on_alert: Optional[Callable[[str, str, List[str]], None]] = None,
+    ) -> None:
+        super().__init__()
+        self.monitor = monitor
+        self.on_alert = on_alert
+
+    def _record(self, event: FileSystemEvent, action: str) -> None:
+        if getattr(event, "is_directory", False):
+            return
+        src_path = getattr(event, "src_path", "") or ""
+        dest_path = getattr(event, "dest_path", "") or ""
+        target = dest_path if dest_path else src_path
+        if not target:
+            return
+        self.monitor.process_file_event(target, action)
+
+    def on_created(self, event: FileSystemEvent) -> None:
+        self._record(event, "create")
+
+    def on_modified(self, event: FileSystemEvent) -> None:
+        self._record(event, "modify")
+
+    def on_moved(self, event: FileSystemEvent) -> None:
+        self._record(event, "rename")
+
+    def on_deleted(self, event: FileSystemEvent) -> None:
+        self._record(event, "delete")
+
+
+class RansomwareMonitor:
+    def __init__(
+        self,
+        watch_dir: Optional[str] = None,
+        window_seconds: Optional[int] = None,
+        alert_threshold: Optional[int] = None,
+        warning_threshold: Optional[int] = None,
+        on_alert: Optional[Callable[[str, str, List[str]], None]] = None,
+    ) -> None:
+        settings = get_all_settings()
+        self.watch_dir = os.path.abspath(str(watch_dir or settings.get("watched_folder") or DEFAULT_WATCH_DIR))
+        self.window_seconds = int(window_seconds if window_seconds is not None else settings.get("window_seconds", WINDOW_SECONDS))
+        self.alert_threshold = int(
+            alert_threshold if alert_threshold is not None else settings.get("alert_threshold", EVENT_THRESHOLD)
+        )
+        self.warning_threshold = int(
+            warning_threshold if warning_threshold is not None else settings.get("warning_threshold", 3)
+        )
+        self.on_alert = on_alert
+        self._lock = threading.Lock()
+        self._events: Deque[Tuple[float, str, str]] = deque()
+        self._observer: Optional[Observer] = None
+        self._running = False
+        self._last_alert_time = 0.0
+
+    def clear_history(self) -> None:
+        with self._lock:
+            self._events.clear()
+            self._last_alert_time = 0.0
+
+    @property
+    def is_running(self) -> bool:
+        with self._lock:
+            return bool(self._running and self._observer is not None and self._observer.is_alive())
+
+    def _classify_severity(self, count: int, file_path: str = "", action: str = "") -> str:
+        ext = os.path.splitext(file_path)[1].lower()
+        act_lower = (action or "").lower()
+        if ("rename" in act_lower or "move" in act_lower) and ext in SUSPICIOUS_EXTENSIONS and count >= 2:
+            return "CRITICAL"
+        if count > self.alert_threshold:
+            return "CRITICAL"
+        if count >= max(3, self.warning_threshold):
+            return "WARNING"
+        return "INFO"
+
+    def evaluate_event(
+        self,
+        event_type: str,
+        file_path: str,
+        timestamp: Optional[float] = None,
+        old_path: Optional[str] = None,
+    ) -> Tuple[int, str, str]:
+        fp_str = str(file_path)
+        act = str(event_type or "modify").lower()
+        now = float(timestamp) if timestamp is not None else time.monotonic()
+        with self._lock:
+            self._events.append((now, fp_str, act))
+            cutoff = now - max(1, self.window_seconds)
+            while self._events and self._events[0][0] < cutoff:
+                self._events.popleft()
+            count = len(self._events)
+            severity = self._classify_severity(count, fp_str, act)
+
+        if severity == "CRITICAL":
+            score = 85
+            risk_label = "High risk"
+        elif severity == "WARNING":
+            score = 55
+            risk_label = "Medium risk"
+        else:
+            score = 20
+            risk_label = "Low risk"
+        reason = f"{risk_label}: {count} event(s) in {self.window_seconds}s ({act})"
+        return score, reason, severity
+
+    def process_file_event(self, file_path: str, action: str) -> str:
+        fp_str = str(file_path)
+        now = time.monotonic()
+        with self._lock:
+            self._events.append((now, fp_str, action))
+            cutoff = now - max(1, self.window_seconds)
+            while self._events and self._events[0][0] < cutoff:
+                self._events.popleft()
+            recent = list(self._events)
+            count = len(recent)
+            severity = self._classify_severity(count, fp_str, action)
+            affected_files = list(dict.fromkeys(item[1] for item in recent))
+            should_trigger = severity in ("CRITICAL", "WARNING") and (now - self._last_alert_time >= 1.5)
+            if should_trigger:
+                self._last_alert_time = now
+
+        details = f"{count} file event(s) in {self.window_seconds}s window (action={action})"
+        log_event(
+            file_path=fp_str,
+            action=action,
+            severity=severity,
+            details=details,
+        )
+
+        if should_trigger:
+            send_notification(
+                severity=severity,
+                message=f"{fp_str} [{action}] - {details}",
+            )
+            if self.on_alert is not None:
+                try:
+                    self.on_alert(severity, details, affected_files)
+                except Exception:
+                    pass
+
+        return severity
+
+    def start(self, watch_dir: Optional[str] = None) -> bool:
+        settings = get_all_settings()
+        target_dir = os.path.abspath(str(watch_dir or settings.get("watched_folder") or self.watch_dir))
+        self.watch_dir = target_dir
+        self.window_seconds = int(settings.get("window_seconds", self.window_seconds))
+        self.alert_threshold = int(settings.get("alert_threshold", self.alert_threshold))
+        self.warning_threshold = int(settings.get("warning_threshold", self.warning_threshold))
+
+        os.makedirs(self.watch_dir, exist_ok=True)
+        with self._lock:
+            if self._running and self._observer is not None and self._observer.is_alive():
+                return True
+            observer = Observer()
+            handler = RansomwareBehaviorHandler(self, on_alert=self.on_alert)
+            observer.schedule(handler, self.watch_dir, recursive=True)
+            observer.start()
+            self._observer = observer
+            self._running = True
+        return True
+
+    def stop(self) -> bool:
+        with self._lock:
+            observer = self._observer
+            self._observer = None
+            self._running = False
+        if observer is not None:
+            try:
+                observer.stop()
+                observer.join(timeout=5.0)
+            except Exception:
+                pass
+        return True
+
+    def status_summary(self) -> Dict[str, Any]:
+        enabled = str(get_setting("monitoring_enabled", "1")).lower() in ("1", "true", "yes", "on")
+        active = self.is_running and enabled
+        return {
+            "active": active,
+            "state_label": "MONITORING ACTIVE" if active else "MONITORING PAUSED",
+            "short_status": "ACTIVE" if active else "PAUSED",
+            "watch_dir": self.watch_dir,
+            "window_seconds": self.window_seconds,
+            "alert_threshold": self.alert_threshold,
+        }
+
+
+_GLOBAL_MONITOR: Optional[RansomwareMonitor] = None
+_MONITOR_LOCK = threading.Lock()
+
+
+def get_global_monitor(
+    on_alert: Optional[Callable[[str, str, List[str]], None]] = None,
+) -> RansomwareMonitor:
+    global _GLOBAL_MONITOR
+    with _MONITOR_LOCK:
+        if _GLOBAL_MONITOR is None:
+            _GLOBAL_MONITOR = RansomwareMonitor(on_alert=on_alert)
+        elif on_alert is not None and _GLOBAL_MONITOR.on_alert is None:
+            _GLOBAL_MONITOR.on_alert = on_alert
+        return _GLOBAL_MONITOR
+
+
+def clear_history() -> None:
+    get_global_monitor().clear_history()
+
+
+def assess_risk(
+    event_type: str,
+    file_path: str,
+    timestamp: Optional[float] = None,
+    old_path: Optional[str] = None,
+) -> Tuple[int, str]:
+    score, reason, _ = get_global_monitor().evaluate_event(
+        event_type,
+        file_path,
+        timestamp=timestamp,
+        old_path=old_path,
+    )
+    return score, reason

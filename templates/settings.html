@@ -1,0 +1,50 @@
+﻿{% extends "base.html" %}
+{% block title %}Settings — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}settings{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2>FR72 Configuration</h2>
+    <span class="muted">Saved to SQLite (fr72.db)</span>
+  </div>
+
+  <form id="settingsForm" class="settings-form" onsubmit="handleSaveSettings(event)">
+    <div class="form-group">
+      <label for="watchedFolderInput">Watched Folder</label>
+      <div class="input-with-btn">
+        <input id="watchedFolderInput" type="text" class="text-input" value="{{ settings.watched_folder }}" />
+        <button type="button" class="btn btn-secondary" onclick="browseWatchedFolder()">Browse</button>
+      </div>
+    </div>
+
+    <div class="toggles-grid">
+      <label class="toggle-card">
+        <span>Monitoring</span>
+        <input id="monitoringToggle" type="checkbox" {% if settings.monitoring_enabled %}checked{% endif %} />
+      </label>
+
+      <label class="toggle-card">
+        <span>Auto-Backup</span>
+        <input id="autoBackupToggle" type="checkbox" {% if settings.auto_backup_enabled %}checked{% endif %} />
+      </label>
+    </div>
+
+    <div class="form-group">
+      <label for="thresholdSlider">Alert Threshold: <strong id="thresholdVal">{{ settings.alert_threshold }}</strong> files</label>
+      <input id="thresholdSlider" type="range" min="3" max="10" value="{{ settings.alert_threshold }}" oninput="document.getElementById('thresholdVal').textContent = this.value" />
+    </div>
+
+    <div class="form-group">
+      <label for="windowSlider">Time Window: <strong id="windowVal">{{ settings.window_seconds }}</strong> seconds</label>
+      <input id="windowSlider" type="range" min="5" max="30" value="{{ settings.window_seconds }}" oninput="document.getElementById('windowVal').textContent = this.value" />
+    </div>
+
+    <div class="toolbar-actions">
+      <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="button" class="btn btn-secondary" onclick="handleTestConnection()">Test Connection</button>
+      <span id="settingsBanner" class="action-status"></span>
+    </div>
+  </form>
+</div>
+{% endblock %}

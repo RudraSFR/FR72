@@ -1,0 +1,155 @@
+﻿{% extends "base.html" %}
+{% block title %}Dashboard — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}dashboard{% endblock %}
+
+{% block content %}
+<div class="stats-grid">
+  <div class="card stat-card">
+    <div class="stat-meta">
+      <span class="stat-label">Total Alerts</span>
+      <span class="stat-icon icon-red">!</span>
+    </div>
+    <div id="statTotalAlerts" class="stat-value">{{ stats.total_alerts }}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="stat-meta">
+      <span class="stat-label">Critical</span>
+      <span class="stat-icon icon-red">CRIT</span>
+    </div>
+    <div id="statCritical" class="stat-value text-red">{{ stats.critical_count }}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="stat-meta">
+      <span class="stat-label">Warnings</span>
+      <span class="stat-icon icon-orange">WARN</span>
+    </div>
+    <div id="statWarnings" class="stat-value text-orange">{{ stats.warning_count }}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="stat-meta">
+      <span class="stat-label">Files Protected</span>
+      <span class="stat-icon icon-green">SHD</span>
+    </div>
+    <div id="statProtected" class="stat-value text-green">{{ stats.protected_files }}</div>
+  </div>
+</div>
+
+<div class="charts-grid">
+  <div class="card chart-card">
+    <div class="card-header">
+      <h2>Alert Timeline</h2>
+      <span class="muted">Last 24h</span>
+    </div>
+    <div class="chart-box">
+      <canvas id="alertTimelineChart"></canvas>
+    </div>
+  </div>
+  <div class="card chart-card">
+    <div class="card-header">
+      <h2>Files Affected by Type</h2>
+      <span class="muted">By Extension</span>
+    </div>
+    <div class="chart-box">
+      <canvas id="filesByTypeChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="panels-grid">
+  <div class="card">
+    <div class="card-header">
+      <h2>Recent Alerts</h2>
+      <span class="muted">Last 10</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>File</th>
+            <th>Action</th>
+            <th>Severity</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody id="recentAlertsBody">
+          {% for ev in recent_events %}
+          <tr>
+            <td>{{ ev.timestamp }}</td>
+            <td class="mono">{{ ev.file_path }}</td>
+            <td>{{ ev.action }}</td>
+            <td><span class="badge badge-{{ ev.severity|lower }}">{{ ev.severity }}</span></td>
+            <td>{{ ev.details }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="empty-row">No events recorded yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>System Status & Backup and Recovery Status</h2>
+      <span class="muted">Local Telemetry</span>
+    </div>
+    <div class="status-list">
+      <div class="status-row">
+        <span>Monitoring</span>
+        <strong id="sysMonitoringState" class="{% if monitoring.active %}text-green{% else %}text-red{% endif %}">
+          <span class="inline-dot {% if monitoring.active %}dot-green{% else %}dot-red{% endif %}"></span>
+          {{ monitoring.short }}
+        </strong>
+      </div>
+      <div class="status-row">
+        <span>Watched Folder</span>
+        <strong id="sysWatchedFolder" class="mono">{{ monitoring.watched_folder }}</strong>
+      </div>
+      <div class="status-row">
+        <span>Last Alert</span>
+        <strong id="sysLastAlert">{{ monitoring.last_alert }}</strong>
+      </div>
+      <div class="status-row">
+        <span>Last Backup</span>
+        <strong id="sysLastBackup">{{ monitoring.last_backup }}</strong>
+      </div>
+      <div class="status-row">
+        <span>Total Backups</span>
+        <strong id="sysTotalBackups">{{ monitoring.total_backups }}</strong>
+      </div>
+      <div class="status-row">
+        <span>Disk Space Used (backups)</span>
+        <strong id="sysDiskUsed">{{ monitoring.disk_used }}</strong>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card actions-bar">
+  <button id="btnSimulateAttack" type="button" class="btn btn-primary" onclick="handleSimulateAttack()">
+    Simulate Ransomware Attack
+  </button>
+  <a href="{{ url_for('alerts_page') }}" class="btn btn-secondary">View All Alerts</a>
+  <button id="btnBackupNow" type="button" class="btn btn-secondary" onclick="handleBackupNow()">Backup Now</button>
+  <button id="btnRestoreLatest" type="button" class="btn btn-secondary" onclick="handleRestoreLatest()">Restore Latest</button>
+  <a href="{{ url_for('settings_page') }}" class="btn btn-secondary">Settings</a>
+  <span id="actionBanner" class="action-status"></span>
+</div>
+
+<div class="card guidance-summary">
+  <div class="card-header">
+    <h2>{{ guidance.title }}</h2>
+    <a href="{{ url_for('guide_page') }}" class="btn btn-secondary btn-sm">Full Checklist</a>
+  </div>
+  <p class="muted">Isolate network on critical bursts, verify SHA-256 backup integrity, and restore clean files from Recovery.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.FR72_INITIAL_CHARTS = {{ charts | tojson }};
+</script>
+{% endblock %}

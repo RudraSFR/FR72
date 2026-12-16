@@ -1,0 +1,59 @@
+﻿{% extends "base.html" %}
+{% block title %}Guide — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}guide{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2>{{ guidance.title }} — Before / During / After</h2>
+    <button type="button" class="btn btn-secondary" onclick="window.print()">Print Checklist</button>
+  </div>
+
+  <div class="guide-sections">
+    <section class="guide-box">
+      <h3 class="guide-heading">BEFORE (Prevention)</h3>
+      <ul class="checklist">
+        {% for item in guidance.before %}
+        <li class="checklist-item">
+          <label class="check-label">
+            <input type="checkbox" />
+            <span>{{ item.step }}</span>
+          </label>
+          <div class="fr72-auto">FR72 does: {{ item.fr72_action }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="guide-box guide-during">
+      <h3 class="guide-heading text-red">DURING (Active Attack)</h3>
+      <ul class="checklist">
+        {% for item in guidance.during %}
+        <li class="checklist-item">
+          <label class="check-label">
+            <input type="checkbox" />
+            <span>{{ item.step }}</span>
+          </label>
+          <div class="fr72-auto">FR72 does: {{ item.fr72_action }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="guide-box guide-after">
+      <h3 class="guide-heading text-green">AFTER (Recovery)</h3>
+      <ul class="checklist">
+        {% for item in guidance.after %}
+        <li class="checklist-item">
+          <label class="check-label">
+            <input type="checkbox" />
+            <span>{{ item.step }}</span>
+          </label>
+          <div class="fr72-auto">FR72 does: {{ item.fr72_action }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

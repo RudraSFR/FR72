@@ -1,0 +1,34 @@
+﻿{% extends "base.html" %}
+{% block title %}Assistant — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}assistant{% endblock %}
+
+{% block content %}
+<div class="card chat-card">
+  <div class="card-header">
+    <h2>FR72 Local Incident Assistant</h2>
+    <span class="muted">Rule-Based | Offline Only</span>
+  </div>
+
+  <div id="chatMessages" class="chat-stream">
+    <div class="msg msg-assistant">
+      <div class="msg-bubble">
+        Main FR72-specific assistant hun. Try: 'backup', 'attack', 'restore', 'status', 'before', 'after', 'scope', 'help'
+      </div>
+    </div>
+  </div>
+
+  <div class="chips-row">
+    <button type="button" class="chip" onclick="sendSuggestion('Backup')">Backup</button>
+    <button type="button" class="chip" onclick="sendSuggestion('Attack?')">Attack?</button>
+    <button type="button" class="chip" onclick="sendSuggestion('Restore')">Restore</button>
+    <button type="button" class="chip" onclick="sendSuggestion('Status')">Status</button>
+    <button type="button" class="chip" onclick="sendSuggestion('Before')">Before</button>
+    <button type="button" class="chip" onclick="sendSuggestion('After')">After</button>
+  </div>
+
+  <form id="assistantForm" class="chat-input-row" onsubmit="handleAssistantSubmit(event)">
+    <input id="assistantInput" type="text" class="text-input" placeholder="Ask FR72 assistant (e.g. backup, attack, restore, status)..." autocomplete="off" />
+    <button type="submit" class="btn btn-primary">Send</button>
+  </form>
+</div>
+{% endblock %}

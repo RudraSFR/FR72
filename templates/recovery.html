@@ -1,0 +1,53 @@
+﻿{% extends "base.html" %}
+{% block title %}Recovery — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}recovery{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2>Backup & SHA-256 Recovery</h2>
+    <div class="toolbar-actions">
+      <button type="button" class="btn btn-secondary" onclick="handleBackupNow()">Backup Now</button>
+      <button type="button" class="btn btn-secondary" onclick="handleVerifyBackups()">Verify Integrity</button>
+      <button type="button" class="btn btn-primary" onclick="handleRestoreLatest()">Restore All (Latest)</button>
+    </div>
+  </div>
+
+  <div id="recoveryMessage" class="action-status" style="margin-bottom: 12px;"></div>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Backup ID</th>
+          <th>Original Path</th>
+          <th>Backup Path</th>
+          <th>SHA-256</th>
+          <th>Timestamp</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in backups %}
+        <tr>
+          <td>{{ b.id }}</td>
+          <td class="mono">{{ b.file_path }}</td>
+          <td class="mono">{{ b.backup_path }}</td>
+          <td class="mono">{{ b.sha256[:16] }}...</td>
+          <td>{{ b.timestamp }}</td>
+          <td id="backupStatus-{{ b.id }}">{{ b.status }}</td>
+          <td>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="handleRestoreOne({{ b.id }})">Restore</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="empty-row">No backup records found yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

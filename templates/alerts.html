@@ -1,0 +1,50 @@
+﻿{% extends "base.html" %}
+{% block title %}Alerts — FR72 Anti-Ransomware{% endblock %}
+{% block page_id %}alerts{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2>Security Event & Alert Logs</h2>
+    <div class="toolbar-actions">
+      <a href="{{ url_for('alerts_page', severity='ALL') }}" class="btn btn-secondary {% if active_filter == 'ALL' %}btn-active{% endif %}">All</a>
+      <a href="{{ url_for('alerts_page', severity='CRITICAL') }}" class="btn btn-secondary {% if active_filter == 'CRITICAL' %}btn-active{% endif %}">Critical</a>
+      <a href="{{ url_for('alerts_page', severity='WARNING') }}" class="btn btn-secondary {% if active_filter == 'WARNING' %}btn-active{% endif %}">Warning</a>
+      <a href="{{ url_for('alerts_page', severity='INFO') }}" class="btn btn-secondary {% if active_filter == 'INFO' %}btn-active{% endif %}">Info</a>
+      <a href="{{ url_for('api_export_events', severity=active_filter) }}" class="btn btn-secondary">Export to CSV</a>
+      <button type="button" class="btn btn-danger" onclick="handleClearLogs()">Clear Logs</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Timestamp</th>
+          <th>File Path</th>
+          <th>Action</th>
+          <th>Severity</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in events %}
+        <tr>
+          <td>{{ ev.id }}</td>
+          <td>{{ ev.timestamp }}</td>
+          <td class="mono">{{ ev.file_path }}</td>
+          <td><span class="action-tag">{{ ev.action }}</span></td>
+          <td><span class="badge badge-{{ ev.severity|lower }}">{{ ev.severity }}</span></td>
+          <td>{{ ev.details }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="empty-row">No log entries found for this filter.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
