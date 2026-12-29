@@ -7,7 +7,8 @@ from typing import Any, Dict, List
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from src.assistant import generate_assistant_reply
+from src.assistant import reply_to_user
+from src.autostart import is_autostart_enabled, set_autostart
 from src.backup import (
     create_backup,
     get_backup_storage_stats,
@@ -28,6 +29,11 @@ from src.database import (
 from src.incident_response import get_incident_guidance
 from src.monitor import get_global_monitor
 from src.simulate import run_simulation
+
+try:
+    from src.assistant import generate_assistant_reply as _legacy_assistant_reply
+except ImportError:
+    _legacy_assistant_reply = None
 
 TEMPLATE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "templates"))
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
@@ -118,6 +124,7 @@ def _dashboard_context() -> Dict[str, Any]:
             "last_backup": bkp_stats["last_backup"],
             "total_backups": bkp_stats["total_backups"],
             "disk_used": bkp_stats["human_size"],
+            "autostart_enabled": is_autostart_enabled(),
         },
         "charts": _build_chart_data(events),
         "guidance": get_incident_guidance(),
@@ -249,6 +256,16 @@ def api_verify_backups():
     return jsonify({"ok": True, "results": results})
 
 
+@app.route("/api/autostart", methods=["GET", "POST"])
+def api_autostart():
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or request.form.to_dict() or {}
+        enabled = str(payload.get("enabled", False)).lower() in ("1", "true", "yes", "on")
+        ok, msg = set_autostart(enabled)
+        return jsonify({"ok": ok, "enabled": is_autostart_enabled(), "message": msg}), (200 if ok else 500)
+    return jsonify({"ok": True, "enabled": is_autostart_enabled()})
+
+
 @app.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
     if request.method == "GET":
@@ -303,8 +320,11 @@ def api_settings_test():
 @app.route("/api/assistant", methods=["POST"])
 def api_assistant():
     payload = request.get_json(silent=True) or request.form.to_dict() or {}
-    msg = str(payload.get("message") or "")
-    mon = get_global_monitor(on_alert=on_behavior_alert)
-    active = mon.is_running and bool(get_all_settings().get("monitoring_enabled", True))
-    reply = generate_assistant_reply(msg, monitoring_active=active)
-    return jsonify({"ok": True, "reply": reply, "response": reply})
+    msg = str(payload.get("message") or payload.get("question") or "")
+    lang = str(payload.get("lang") or payload.get("language") or "english")
+    reply = reply_to_user(msg, lang)
+    if not reply and callable(_legacy_assistant_reply):
+        mon = get_global_monitor(on_alert=on_behavior_alert)
+        active = mon.is_running and bool(get_all_settings().get("monitoring_enabled", True))
+        reply = _legacy_assistant_reply(msg, monitoring_active=active)
+    return jsonify({"ok": True, "lang": lang, "reply": reply, "response": reply})
